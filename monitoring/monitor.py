@@ -38,12 +38,15 @@ def compare(ref, current, dest):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
-    parser.add_argument("--current",type=Path,default=ROOT/"current.csv")
+    parser.add_argument("--current",type=Path)
+    parser.add_argument("--lora",action="store_true")
     args=parser.parse_args()
+    if args.lora:
+        ROOT = ROOT/"lora"
     mlflow.set_tracking_uri("sqlite:///tracking/runs.db")
     mlflow.set_experiment("five-action-failure")
-    with mlflow.start_run(run_name="batch-monitor"):
-        stats=compare(pd.read_csv(ROOT/"reference.csv"),pd.read_csv(args.current),ROOT)
+    with mlflow.start_run(run_name="lora-batch-monitor" if args.lora else "batch-monitor"):
+        stats=compare(pd.read_csv(ROOT/"reference.csv"),pd.read_csv(args.current or ROOT/"current.csv"),ROOT)
         print(stats)
         mlflow.log_metrics(dict(**stats["current"],auc_drop=stats["auc_drop"]))
         mlflow.set_tags({k:str(stats[k]) for k in ("performance_alert","drift_alert")})

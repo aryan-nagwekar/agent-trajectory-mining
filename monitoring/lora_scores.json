@@ -1,0 +1,14 @@
+{
+  "train": 3176,
+  "calibration": 792,
+  "test": 993,
+  "pretrained_cal_auc": 0.5485889209009953,
+  "trainable_parameters": 8450,
+  "total_parameters": 4394628,
+  "adapter_B_norm_sum": 1.677425593137741,
+  "encoder_weight_delta_l2": 0.0,
+  "reference_auc": 0.5906135411210057,
+  "reference_brier": 0.23652781546115875,
+  "current_auc": 0.5872275472955945,
+  "current_brier": 0.24389801919460297
+}

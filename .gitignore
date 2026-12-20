@@ -21,3 +21,5 @@ results/quick_run.json
 /tracking/
 /mlruns/
 /monitoring/local/
+
+.venv-airflow/

@@ -32,13 +32,23 @@ def load(data):
     return split.merge(labels, validate="one_to_one").join(prefixes(actions), on="run_id", how="inner")
 
 
-def fit(data, checkpoint):
+def fit(data, checkpoint, lora=False):
+    dest = LOCAL/"lora" if lora else LOCAL
+    dest.mkdir(parents=True,exist_ok=True)
     torch.set_num_threads(2)
     torch.manual_seed(42)
     tokenizer = BertTokenizerFast.from_pretrained(checkpoint)
     model = BertForSequenceClassification.from_pretrained(checkpoint, use_safetensors=True)
     before = model.bert.encoder.layer[0].attention.self.query.weight.detach().clone()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=5e-5)
+    if lora:
+        from peft import LoraConfig, TaskType, get_peft_model
+        model = get_peft_model(model,LoraConfig(
+            task_type=TaskType.SEQ_CLS, r=8, lora_alpha=16, lora_dropout=0.05,
+            target_modules=["query","value"], modules_to_save=["classifier"]))
+        assert all("lora_" in name or "classifier" in name
+                   for name, param in model.named_parameters() if param.requires_grad)
+    trainable = [v for v in model.parameters() if v.requires_grad]
+    optimizer = torch.optim.AdamW(trainable, lr=5e-4 if lora else 5e-5)
     encoded = tokenizer(data.prefix.tolist(), padding=True, return_tensors="pt")
     labels = torch.tensor(data.failed.to_numpy(), dtype=torch.long)
 
@@ -68,21 +78,30 @@ def fit(data, checkpoint):
         print(epoch+1, metrics,flush=True)
 
     change = (before-model.bert.encoder.layer[0].attention.self.query.weight.detach()).norm().item()
-    assert change>0
+    summary["trainable_parameters"] = sum(v.numel() for v in trainable)
+    summary["total_parameters"] = sum(v.numel() for v in model.parameters())
+    if lora:
+        assert change==0
+        delta = sum(p.detach().norm().item() for n,p in model.named_parameters() if "lora_B" in n)
+        assert delta>0
+        summary["adapter_B_norm_sum"]=delta
+    else:
+        assert change>0
     summary["encoder_weight_delta_l2"] = change
     for tag,idx in [("reference",cal),("current",test)]:
         df = data.iloc[idx.numpy()][["framework","failed","prefix"]].copy()
         df["score"] = score(idx)
         df["errors"] = df.prefix.str.count(":error")
-        df.drop(columns="prefix").to_csv(LOCAL/f"{tag}.csv",index=False)
+        df.drop(columns="prefix").to_csv(dest/f"{tag}.csv",index=False)
         summary[tag+"_auc"] = roc_auc_score(df.failed,df.score)
         summary[tag+"_brier"] = brier_score_loss(df.failed,df.score)
-    model.save_pretrained(LOCAL/"model")
-    tokenizer.save_pretrained(LOCAL/"model")
-    mlflow.log_artifacts(str(LOCAL/"model"), artifact_path="bert")
+    model.save_pretrained(dest/"model")
+    tokenizer.save_pretrained(dest/"model")
+    mlflow.log_artifacts(str(dest/"model"), artifact_path="adapter" if lora else "bert")
     mlflow.log_metrics(summary)
     mlflow.log_dict(summary,"scores.json")
-    Path("monitoring/scores.json").write_text(json.dumps(summary,indent=2)+"\n")
+    (dest/"run_id").write_text(mlflow.active_run().info.run_id)
+    (dest/"scores.json" if lora else Path("monitoring/scores.json")).write_text(json.dumps(summary,indent=2)+"\n")
     print(summary)
 
 
@@ -90,12 +109,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data",type=Path)
     parser.add_argument("checkpoint",type=Path)
+    parser.add_argument("--lora",action="store_true")
     args = parser.parse_args()
     LOCAL.mkdir(parents=True,exist_ok=True)
     mlflow.set_tracking_uri("sqlite:///tracking/runs.db")
     Path("tracking").mkdir(exist_ok=True)
     mlflow.set_experiment("five-action-failure")
-    with mlflow.start_run(run_name="bert-tiny-fold-1"):
-        mlflow.log_params(dict(fold=1,seed=42,learning_rate=5e-5,epochs=3,batch=32,
+    with mlflow.start_run(run_name="lora-fold-1" if args.lora else "bert-tiny-fold-1"):
+        mlflow.log_params(dict(fold=1,seed=42,learning_rate=5e-4 if args.lora else 5e-5,epochs=3,batch=32,
                                revision=REV,checkpoint="google/bert_uncased_L-2_H-128_A-2"))
-        fit(load(args.data),args.checkpoint)
+        if args.lora:
+            mlflow.log_params(dict(rank=8,alpha=16,dropout=0.05,targets="query,value"))
+        fit(load(args.data),args.checkpoint,args.lora)
