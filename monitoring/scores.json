@@ -1,0 +1,11 @@
+{
+  "train": 3176,
+  "calibration": 792,
+  "test": 993,
+  "pretrained_cal_auc": 0.5485889209009953,
+  "encoder_weight_delta_l2": 0.1739828884601593,
+  "reference_auc": 0.6116062074384495,
+  "reference_brier": 0.23398594558238983,
+  "current_auc": 0.6010849328878158,
+  "current_brier": 0.24608193337917328
+}

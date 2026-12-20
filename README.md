@@ -2,6 +2,10 @@
 
 This project studies whether observable early actions in SWE-bench Verified logs predict run failure and transfer across coding-agent frameworks.
 
+## Transformer follow-up
+
+[Fine-tuning and batch monitoring](monitoring/README.md) adds a five-action BERT classifier, local MLflow tracking, checkpoint replay and Evidently drift checks. It scored 0.601 AUROC on 993 held-out runs in grouped fold 1. The original study below is unchanged.
+
 ## Reproduce the final study
 
 Run `make all` from this directory to build the analysis, figures, tables, slide outline, and NeurIPS-style PDF. Requirements are Python 3.11, a C++17 compiler, and Tectonic or a TeX distribution with `latexmk`. The command creates the Python environment when needed, downloads missing public traces, and reuses verified stage outputs.
